@@ -4,12 +4,42 @@
 #include <sstream>
 #include <string>
 
-bool PatientOrder::operator()(const std::shared_ptr<Patient>& a,
-                              const std::shared_ptr<Patient>& b) const {
-    if (a->getCondition() != b->getCondition())
-        return a->getCondition() < b->getCondition(); // Return lower priority first
-    return a->getArrivalTick() > b->getArrivalTick(); // Return later arrival first
+
+// inserts person at DOB (previously overwritten)
+template <typename T>
+static void indexInsert(BTree<std::vector<std::shared_ptr<T>>>& tree,const std::shared_ptr<T>& person) {
+    auto* bucket = tree.search(person->getDob());
+
+    if (!bucket)
+    {
+        tree.insert(person->getDob(), {person});
+    } else 
+    if (std::find(bucket->begin(), bucket->end(), person)== bucket->end())
+    {
+        bucket->push_back(person);
+
+    }
 }
+
+
+// remove a person + delete key when empty
+template <typename T>
+static void indexErase(BTree<std::vector<std::shared_ptr<T>>>& tree,const std::shared_ptr<T>& person) 
+{
+    auto* bucket = tree.search(person->getDob());
+
+    if (!bucket)
+        {return;}
+
+    bucket->erase( std::remove(bucket->begin(), bucket->end(), person),bucket->end() );
+
+    if (bucket->empty())
+    {
+        tree.erase(person->getDob());
+    }
+}
+
+
 
 Simulation::Simulation() : tick(0), patients(3), doctors(3) {}
 
@@ -25,10 +55,14 @@ void Simulation::loadData(std::string patientCsv, std::string doctorCsv) {
         auto patient = std::make_shared<Patient>(
             f[0], std::stoi(f[1]), f[2], std::stoi(f[3]), std::stoi(f[4]), std::stoi(f[5]));
         pending.push_back(patient);
-        patients.insert(patient->getDob(), patient);
-        // pending owns the patient; the name index stores a non-owning pointer.
-        patientsByName[patient->getName()].push_back(patient.get());
     }
+
+    std::stable_sort(pending.begin(), pending.end(), 
+        [](const auto& a, const auto& b) 
+        { 
+            return a->getArrivalTick() < b->getArrivalTick(); 
+        }
+    );
 
     std::ifstream d_in(doctorCsv);
     std::getline(d_in, line); // skip header
@@ -50,29 +84,45 @@ void Simulation::nextTick() {
             auto finishedPatient = d->finish();
             finishedPatient->heal();
             // Discharged patients should no longer be returned by DOB lookup.
-            patients.erase(finishedPatient->getDob());
+            indexErase(patients, finishedPatient);
             removePatientFromNameIndex(finishedPatient.get());
         }
     }
 
-    bool changed = false;
-    for (const auto& p : waiting) changed |= p->escalate(); // true if condition changed
-    
-    for (const auto& p : pending) {
-        if (p->getArrivalTick() == tick) {
-            waiting.push_back(p); // patient arrives
-            changed = true;
+    // Collect changed priorities first; modifying the tree during traversal
+    // would invalidate its structure. Deadlines still advance once per tick.
+    std::vector<std::pair<PriorityKey, PatientPtr>> escalated;
+    waiting.forEach( [&](const PriorityKey& key, const PatientPtr& p) 
+        {
+            if (p->escalate())
+            {
+                escalated.emplace_back(key, p);
+            }
         }
+    );
+
+    for (const auto& entry : escalated) 
+    {
+        waiting.erase(entry.first);
+        auto key = entry.first;
+        std::get<0>(key) = -entry.second->getCondition();
+        waiting.insert(key, entry.second);
     }
 
-    if (changed) std::make_heap(waiting.begin(), waiting.end(), PatientOrder()); // rebuild only if changed
+    while (!pending.empty() && pending.front()->getArrivalTick() <= tick)
+    {
+        auto p = pending.front();
+        pending.pop_front();
+
+        indexInsert(patients, p);
+        patientsByName[p->getName()].push_back(p.get());
+        waiting.insert({-p->getCondition(), p->getArrivalTick(), nextPatientId++}, p);
+    }
 
     for (const auto& d : doctorList) {
         if (waiting.empty()) break;
         if (d->isFree(tick)) {
-            std::pop_heap(waiting.begin(), waiting.end(), PatientOrder()); // top moves to back
-            d->treat(waiting.back(), tick);
-            waiting.pop_back();
+            d->treat(waiting.popMin(), tick);
         }
     }
 
@@ -84,10 +134,10 @@ void Simulation::nextTick() {
 void Simulation::refreshDoctorIndex() {
     for (const auto& d : doctorList) {
         if (d->isOnShift(tick)) {
-            doctors.insert(d->getDob(), d);
+            indexInsert(doctors, d);
         } else {
             // The roster remains intact; only off-shift doctors leave the index.
-            doctors.erase(d->getDob());
+            indexErase(doctors, d);
         }
     }
 }
@@ -107,10 +157,12 @@ void Simulation::removePatientFromNameIndex(const Patient* patient) {
     }
 }
 
-std::shared_ptr<Patient> Simulation::findPatient(std::string dob) {
+std::vector<std::shared_ptr<Patient>> Simulation::findPatients(std::string dob) 
+{
     auto* p = patients.search(dob); // pointer to stored shared_ptr (of patient)
-    return p ? *p : nullptr; // return shared_ptr if found, else nullptr
+    return p ? *p : std::vector<std::shared_ptr<Patient>>{};
 }
+
 
 std::vector<Patient*> Simulation::findPatientsByName(
     const std::string& name) const {
@@ -120,15 +172,21 @@ std::vector<Patient*> Simulation::findPatientsByName(
                                          : entry->second;
 }
 
-std::shared_ptr<Doctor> Simulation::findDoctor(std::string dob) {
-    auto* d = doctors.search(dob); // pointer to stored shared_ptr (of doctor)
-    return d ? *d : nullptr; // return shared_ptr if found, else nullptr
+
+std::vector<std::shared_ptr<Doctor>> Simulation::findDoctors(std::string dob) 
+{
+    auto* d = doctors.search(dob);
+    return d ? *d : std::vector<std::shared_ptr<Doctor>>{};
 }
 
 std::vector<std::shared_ptr<Patient>> Simulation::getWaiting() {
-    auto out = waiting;
-    std::sort_heap(out.begin(), out.end(), PatientOrder()); // lowest priority first
-    std::reverse(out.begin(), out.end()); // highest priority first
+    std::vector<PatientPtr> out;
+    // innorder traversal gives patients by priority without sorting
+    waiting.forEach( [&](const PriorityKey&, const PatientPtr& p) 
+        {
+            out.push_back(p);
+        }
+    );
     return out;
 }
 

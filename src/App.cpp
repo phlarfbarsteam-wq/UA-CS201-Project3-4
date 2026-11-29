@@ -285,26 +285,54 @@ void App::draw() {
     sf::Text lookupPrompt(font, "Lookup DOB or patient name: " + lookupText + "_", 16); // Prompt with cursor
     lookupPrompt.setPosition(LOOKUP_POS); // Set prompt position (below lobby box)
     window.draw(lookupPrompt); // Draw prompt
-    if (!lookupText.empty()) {
-        std::string result = "No match"; // Default when nothing is found
-        std::vector<Patient*> nameMatches;
-        if (auto p = sim.findPatient(lookupText)) // BTree search by DOB
-            result = "Patient " + p->getName() + ", age " + std::to_string(p->getAge()) +
-                     ", condition " + std::to_string(p->getCondition()) +
-                     ", arrives tick " + std::to_string(p->getArrivalTick());
-        else if (auto d = sim.findDoctor(lookupText)) // BTree search by DOB
-            result = "Doctor " + d->getName() + ", age " + std::to_string(d->getAge()) +
-                     ", skill " + std::to_string(d->getSkill()) + ", shift " +
-                     std::to_string(d->getShiftStart()) + "-" + std::to_string(d->getShiftEnd());
-        else {
-            // Fall back to patient-name lookup after the DOB indexes miss.
-            nameMatches = sim.findPatientsByName(lookupText);
-            if (!nameMatches.empty()) {
-                result.clear();
-            }
+    if (!lookupText.empty()) {  
+        std::string result="No match";  
+        std::vector<std::string> matches; 
+
+        auto patientMatches= sim.findPatients(lookupText); 
+        auto doctorMatches=sim.findDoctors(lookupText); 
+
+        for (const auto& p : patientMatches)
+        {
+            matches.push_back( p->getName() + " cond " + std::to_string(p->getCondition()) );
         }
 
-        if (nameMatches.empty()) {
+        for (const auto& d : doctorMatches) 
+        {
+            matches.push_back( d->getName() + " skill " + std::to_string(d->getSkill()) );
+        }
+
+        if (matches.size() == 1) 
+        {
+            if (!patientMatches.empty()) 
+            {
+                const auto& p = patientMatches.front();
+                result = "Patient "     + p->getName()+
+                    ", age "            + std::to_string(p->getAge())+ 
+                    ", condition "      + std::to_string(p->getCondition())+
+                    ", arrival tick "   + std::to_string(p->getArrivalTick() ); 
+            } 
+            else {
+                const auto& d = doctorMatches.front();
+                result = "Doctor "  + d->getName()+
+                    ", age "        + std::to_string(d->getAge())+ 
+                    ", skill "      + std::to_string(d->getSkill())+
+                    ", shift "      + std::to_string(d->getShiftStart())+
+                    "-"             + std::to_string(d->getShiftEnd() );
+            }
+
+            matches.clear();
+        } else 
+        if (matches.empty()) 
+        {
+            for ( const auto* p : sim.findPatientsByName(lookupText) ) 
+            {
+                matches.push_back( p->getDob()+" age "+std::to_string(p->getAge() )+" cond "+std::to_string(p->getCondition()) );
+            }
+            
+        }
+
+        if (matches.empty()) {
             sf::Text lookupResult(font, result, 16); // Set result text
             lookupResult.setFillColor(LOOKUP_RESULT_COLOR); // Set result color (light blue)
             lookupResult.setPosition(LOOKUP_RESULT_POS); // Place result below prompt
@@ -318,7 +346,7 @@ void App::draw() {
             window.draw(resultsBox);
 
             sf::Text resultsTitle(
-                font, "Matches (" + std::to_string(nameMatches.size()) +
+                font, "Matches (" + std::to_string(matches.size()) +
                           ") - scroll",
                 14);
             resultsTitle.setPosition({NAME_RESULTS_BOX.position.x + 10.f,
@@ -326,24 +354,19 @@ void App::draw() {
             window.draw(resultsTitle);
 
             const std::size_t maxOffset =
-                nameMatches.size() > NAME_RESULTS_VISIBLE_COUNT
-                    ? nameMatches.size() - NAME_RESULTS_VISIBLE_COUNT
+                matches.size() > NAME_RESULTS_VISIBLE_COUNT
+                    ? matches.size() - NAME_RESULTS_VISIBLE_COUNT
                     : 0;
             nameResultOffset = std::min(nameResultOffset, maxOffset);
             const std::size_t end =
                 std::min(nameResultOffset + NAME_RESULTS_VISIBLE_COUNT,
-                         nameMatches.size());
-            for (std::size_t i = nameResultOffset; i < end; ++i) {
-                const Patient* patient = nameMatches[i];
+                         matches.size());
+            for (std::size_t i = nameResultOffset; i < end; ++i) 
+            {  
                 const float y = NAME_RESULTS_BOX.position.y + 32.f +
                                 NAME_RESULTS_ROW_HEIGHT *
                                     static_cast<float>(i - nameResultOffset);
-                sf::Text row(
-                    font,
-                    patient->getDob() + " age " +
-                        std::to_string(patient->getAge()) + " cond " +
-                        std::to_string(patient->getCondition()),
-                    11);
+                sf::Text row(font, matches[i], 11);
                 row.setPosition({NAME_RESULTS_BOX.position.x + 10.f, y});
                 window.draw(row);
             }

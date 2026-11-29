@@ -8,19 +8,25 @@
 #include "Doctor.hpp"
 #include "Patient.hpp"
 
-struct PatientOrder {
-    bool operator()(const std::shared_ptr<Patient>& a,
-                    const std::shared_ptr<Patient>& b) const;
-};
+
+
+#include <deque>
+#include <tuple>
+#include <cstddef>
+#include "LLRB.hpp"
 
 class Simulation {
     int tick;
-    BTree<std::shared_ptr<Patient>> patients;
-    BTree<std::shared_ptr<Doctor>> doctors;
+    BTree<std::vector<std::shared_ptr<Patient>>> patients;
+    BTree<std::vector<std::shared_ptr<Doctor>>> doctors;
     std::unordered_map<std::string, std::vector<Patient*>> patientsByName;
     std::vector<std::shared_ptr<Doctor>> doctorList;
-    std::vector<std::shared_ptr<Patient>> pending;
-    std::vector<std::shared_ptr<Patient>> waiting;
+    std::deque<std::shared_ptr<Patient>> pending;
+    // Smaller keys have higher priority (severity arrival fifo)
+    using PriorityKey = std::tuple<int, int, std::size_t>;
+    using PatientPtr = std::shared_ptr<Patient>;
+    LLRB<PriorityKey, PatientPtr> waiting;
+    std::size_t nextPatientId = 0;
 
     void refreshDoctorIndex();
     void removePatientFromNameIndex(const Patient* patient);
@@ -31,10 +37,10 @@ public:
     void loadData(std::string patientCsv, std::string doctorCsv);
     void nextTick();
 
-    std::shared_ptr<Patient> findPatient(std::string dob);
+    std::vector<std::shared_ptr<Patient>> findPatients(std::string dob);
     // Exact-name matches; returned pointers remain owned by this simulation.
     std::vector<Patient*> findPatientsByName(const std::string& name) const;
-    std::shared_ptr<Doctor> findDoctor(std::string dob);
+    std::vector<std::shared_ptr<Doctor>> findDoctors(std::string dob);
 
     std::vector<std::shared_ptr<Patient>> getWaiting();
     std::vector<std::shared_ptr<Doctor>> getDoctors();

@@ -3,9 +3,9 @@
 ## Build and run
 
 ```bash
-cmake -S . -B build
-cmake --build build
-./build/hospital
+make
+make run
+make clean
 ```
 
 Requires CMake 3.16+ and SFML 3.

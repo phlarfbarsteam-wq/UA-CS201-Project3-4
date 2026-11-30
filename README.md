@@ -39,16 +39,16 @@ The simulation works by advancing forward across individual ticks, such that one
 
 When the program starts, Simulation::loadData reads 2 .csv files, namely patients.csv and doctors.csv. 
 
-Data/patients.csv has 20 patients and their name, age, date of birth, condition (0=healthy, 10=critical), arrivalTick, and  deadline (ticks before criticality). The simulation makes multiple patients arrive at the same tick. Patients wait in queue as sorted by the arrival tick, until it comes.
+Data/patients.csv has 20 patients and their name, age, date of birth, condition (0=healthy, 10=critical), arrivalTick, and  deadline (ticks before criticality). Several patients can arrive on the same tick. All patients are indexed in the patient B-Tree (keyed by DOB) at load, and each waits in a pending list until its arrival tick.
 
 data/doctors.csv lists 13 doctors: name, age, date of birth, skill (1–10), and shift start/end hour. Some shifts cross midnight (e.g. 22 to 6).
-A treatment takes ceil(12 / skill) ticks, so a skill-10 doctor needs 2 ticks and a skill-2 doctor needs 6. They can only treat patients during their shift, but ending a shift finishes a treatment.
+A treatment takes ceil(12 / skill) ticks, so a skill-10 doctor needs 2 ticks and a skill-2 doctor needs 6. They can only start a patient during their shift; a treatment already underway finishes even if the shift ends.
 
 For each tick, the following occurs:
 1. Discharge- doctors with finished treatments release their patients, the patient is treated (condition=0) and removed from the B-Tree and index.
-2. Escalation- Each patient's deadline ticks, where condition=10 patients queue are updated.
-3. Arrivals- Patients whose arrival tick have come become added to the patient B-Tree (keyed by DOB)
-4. Assignment- Each doctor that is not busy takes the highest-priority patient, as determined by condition, then first-in first out.
+2. Escalation- Each waiting patient's deadline drops by 1; at 0 the patient becomes critical (condition=10).
+3. Arrivals- Patients whose arrival tick has come join the waiting queue, a heap that is rebuilt only if a condition changed or someone arrived.
+4. Assignment- Each doctor that is not busy takes the top of the heap, the highest-priority patient, as determined by condition, then first-in first out.
 5. Step- The tick increments and the doctor B-Tree is refreshed to hold only available doctors.
 
 
@@ -74,7 +74,7 @@ We use t=3 for the patient tree and the doctor tree.
  
 Each node holds 2 to 5 keys (t-1 to 2t-1), and internal nodes have 3 to 6 children.
 
-With only 20 patients/13 doctors simulated, a t value too large would keep everything in a single root node, and the tree would never split. t=3 is a level allowing the tree to regularly grow into two levels/split/merge. For example, t=2 is the smallest legal value, but we found that it would make the tree tall/narrow/split too often.
+With only 20 patients/13 doctors simulated, a t value too large would keep everything in a single root node, and the tree would never split. t=3 is a level allowing the tree to regularly grow into two levels/split/merge. For example, t=2 is the smallest legal value.
 
 ---
 
@@ -89,7 +89,7 @@ BTree::erase removes a key using borrow and merge such that each node maintains 
 
 #### Addition 2: Patient name index (std::unordered_map)
 
-patientsByName maps a patient name to every current patient with that name and is updated whenever a patient arrives or is discharged. The hash map finds them in O(1) on average and returns every patient who shares the name.
+patientsByName maps a patient name to every current patient with that name and is filled at load and updated whenever a patient is discharged. The hash map finds them in O(1) on average and returns every patient who shares the name.
 
 #### Addition 3: B-Tree viewer
 The simulation passes the tree as levels of nodes and keys to the window, which draws one row per level, one box per node with its DOB keys, and lines from each parent to its children. 
@@ -103,6 +103,6 @@ The assignment requires a Makefile: ours wraps CMake (make, make run, make clean
 
 | Member | Contributions |
 |---|---|
-| Joey Thomas | |
-| Ashton Edwards | |
-| Parker Patton | Makefile, LLRB priority queue, multiple people per DOB in the B-Trees, muulti-match lookups, accurate arrivals, sorted pending queue, Project report |
+| Joey Thomas | P3: CMake, Patient, patient dataset, CSV loading, heap waiting queue, doctor assignment, SFML window (Next Tick, lobby, doctors panel, lookup), UML. P4: UML update, source comments |
+| Ashton Edwards | P3: B-Tree (insert, search), Doctor, doctor dataset. P4: B-Tree delete, doctor shift index, name index and search UI, B-Tree viewer, proposal |
+| Parker Patton | Makefile, Project report |

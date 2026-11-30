@@ -11,6 +11,24 @@ bool PatientOrder::operator()(const std::shared_ptr<Patient>& a,
     return a->getArrivalTick() > b->getArrivalTick(); // Return later arrival first
 }
 
+// Insert a person under their DOB; people who share a DOB share one key.
+template <typename T>
+static void indexInsert(BTree<std::vector<std::shared_ptr<T>>>& tree, const std::shared_ptr<T>& person) {
+    auto* bucket = tree.search(person->getDob()); // people already under this DOB
+    if (!bucket) tree.insert(person->getDob(), {person}); // first person with this DOB
+    else if (std::find(bucket->begin(), bucket->end(), person) == bucket->end())
+        bucket->push_back(person); // another person with the same DOB
+}
+
+// Remove a person from their DOB; the key is deleted only when nobody is left under it.
+template <typename T>
+static void indexErase(BTree<std::vector<std::shared_ptr<T>>>& tree, const std::shared_ptr<T>& person) {
+    auto* bucket = tree.search(person->getDob()); // people under this DOB
+    if (!bucket) return; // not indexed
+    bucket->erase(std::remove(bucket->begin(), bucket->end(), person), bucket->end());
+    if (bucket->empty()) tree.erase(person->getDob()); // last person with this DOB
+}
+
 Simulation::Simulation() : tick(0), patients(3), doctors(3) {}
 
 void Simulation::loadData(std::string patientCsv, std::string doctorCsv) {
@@ -25,10 +43,12 @@ void Simulation::loadData(std::string patientCsv, std::string doctorCsv) {
         auto patient = std::make_shared<Patient>(
             f[0], std::stoi(f[1]), f[2], std::stoi(f[3]), std::stoi(f[4]), std::stoi(f[5]));
         pending.push_back(patient);
-        patients.insert(patient->getDob(), patient);
-        // pending owns the patient; the name index stores a non-owning pointer.
-        patientsByName[patient->getName()].push_back(patient.get());
     }
+
+    // Sort by arrival so nextTick only has to look at the front.
+    std::stable_sort(pending.begin(), pending.end(), [](const auto& a, const auto& b) {
+        return a->getArrivalTick() < b->getArrivalTick();
+    });
 
     std::ifstream d_in(doctorCsv);
     std::getline(d_in, line); // skip header
@@ -50,7 +70,7 @@ void Simulation::nextTick() {
             auto finishedPatient = d->finish();
             finishedPatient->heal();
             // Discharged patients should no longer be returned by DOB lookup.
-            patients.erase(finishedPatient->getDob());
+            indexErase(patients, finishedPatient);
             removePatientFromNameIndex(finishedPatient.get());
         }
     }
@@ -58,11 +78,14 @@ void Simulation::nextTick() {
     bool changed = false;
     for (const auto& p : waiting) changed |= p->escalate(); // true if condition changed
     
-    for (const auto& p : pending) {
-        if (p->getArrivalTick() == tick) {
-            waiting.push_back(p); // patient arrives
-            changed = true;
-        }
+    while (!pending.empty() && pending.front()->getArrivalTick() <= tick) {
+        auto p = pending.front(); // next patient to arrive
+        pending.pop_front();
+        indexInsert(patients, p);
+        // The trees and queues own the patient; the name index stores a non-owning pointer.
+        patientsByName[p->getName()].push_back(p.get());
+        waiting.push_back(p); // patient arrives
+        changed = true;
     }
 
     if (changed) std::make_heap(waiting.begin(), waiting.end(), PatientOrder()); // rebuild only if changed
@@ -84,10 +107,10 @@ void Simulation::nextTick() {
 void Simulation::refreshDoctorIndex() {
     for (const auto& d : doctorList) {
         if (d->isOnShift(tick)) {
-            doctors.insert(d->getDob(), d);
+            indexInsert(doctors, d);
         } else {
             // The roster remains intact; only off-shift doctors leave the index.
-            doctors.erase(d->getDob());
+            indexErase(doctors, d);
         }
     }
 }
@@ -107,9 +130,9 @@ void Simulation::removePatientFromNameIndex(const Patient* patient) {
     }
 }
 
-std::shared_ptr<Patient> Simulation::findPatient(std::string dob) {
-    auto* p = patients.search(dob); // pointer to stored shared_ptr (of patient)
-    return p ? *p : nullptr; // return shared_ptr if found, else nullptr
+std::vector<std::shared_ptr<Patient>> Simulation::findPatients(std::string dob) {
+    auto* p = patients.search(dob); // pointer to stored vector (of patients)
+    return p ? *p : std::vector<std::shared_ptr<Patient>>{}; // return vector if found, else empty
 }
 
 std::vector<Patient*> Simulation::findPatientsByName(
@@ -120,9 +143,9 @@ std::vector<Patient*> Simulation::findPatientsByName(
                                          : entry->second;
 }
 
-std::shared_ptr<Doctor> Simulation::findDoctor(std::string dob) {
-    auto* d = doctors.search(dob); // pointer to stored shared_ptr (of doctor)
-    return d ? *d : nullptr; // return shared_ptr if found, else nullptr
+std::vector<std::shared_ptr<Doctor>> Simulation::findDoctors(std::string dob) {
+    auto* d = doctors.search(dob); // pointer to stored vector (of doctors)
+    return d ? *d : std::vector<std::shared_ptr<Doctor>>{}; // return vector if found, else empty
 }
 
 std::vector<std::shared_ptr<Patient>> Simulation::getWaiting() {

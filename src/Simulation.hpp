@@ -1,4 +1,5 @@
 #pragma once
+#include <deque>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -16,11 +17,11 @@ struct PatientOrder {
 
 class Simulation {
     int tick;
-    BTree<std::shared_ptr<Patient>> patients;
-    BTree<std::shared_ptr<Doctor>> doctors;
+    BTree<std::vector<std::shared_ptr<Patient>>> patients;
+    BTree<std::vector<std::shared_ptr<Doctor>>> doctors;
     std::unordered_map<std::string, std::vector<Patient*>> patientsByName;
     std::vector<std::shared_ptr<Doctor>> doctorList;
-    std::vector<std::shared_ptr<Patient>> pending;
+    std::deque<std::shared_ptr<Patient>> pending;
     std::vector<std::shared_ptr<Patient>> waiting;
 
     // Keep only on-shift doctors in the doctor B-Tree; doctorList is unchanged.
@@ -38,38 +39,38 @@ public:
      * Load the datasets and build the indexes.
      * Input:  paths to the patient and doctor CSV files (each has a header
      *         row; fields are comma separated).
-     * Output: patients are stored in pending, the patient B-Tree and the name
-     *         index; doctors are stored in doctorList and the doctor tree.
+     * Output: patients are stored in pending, sorted by arrival tick; doctors
+     *         are stored in doctorList and the doctor tree.
      */
     void loadData(std::string patientCsv, std::string doctorCsv);
 
     /*
      * Advance the simulation one tick (one hour). In order: doctors finish
      * and discharge patients, waiting patients escalate, arrivals join the
-     * queue, the heap is rebuilt if anything changed, free doctors take the
+     * queue and the indexes, the heap is rebuilt if anything changed, free doctors take the
      * most urgent patients, then the tick increments and the doctor index
      * is refreshed.
      */
     void nextTick();
 
     /*
-     * Look up a patient by date of birth.
+     * Look up patients by date of birth.
      * Input:  dob, "YYYY-MM-DD".
-     * Output: the patient, or nullptr if none is in the tree (including
-     *         patients already discharged).
+     * Output: every patient with that DOB in the tree, or an empty vector
+     *         (patients are indexed on arrival and removed at discharge).
      */
-    std::shared_ptr<Patient> findPatient(std::string dob);
+    std::vector<std::shared_ptr<Patient>> findPatients(std::string dob);
 
     // Exact-name matches; returned pointers remain owned by this simulation.
     std::vector<Patient*> findPatientsByName(const std::string& name) const;
 
     /*
-     * Look up a doctor by date of birth.
+     * Look up doctors by date of birth.
      * Input:  dob, "YYYY-MM-DD".
-     * Output: the doctor, or nullptr if none is indexed. Only doctors on
-     *         shift at the current tick are indexed.
+     * Output: every indexed doctor with that DOB, or an empty vector. Only
+     *         doctors on shift at the current tick are indexed.
      */
-    std::shared_ptr<Doctor> findDoctor(std::string dob);
+    std::vector<std::shared_ptr<Doctor>> findDoctors(std::string dob);
 
     // Returns a copy of the waiting queue, most urgent first.
     std::vector<std::shared_ptr<Patient>> getWaiting();

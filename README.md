@@ -26,6 +26,7 @@ Requires CMake 3.16+ and SFML 3.
 - [x] Implement `Patient` and `Doctor`
 - [x] Implement `Simulation` (CSV loading, `nextTick`, priority queue, lookups)
 - [x] Implement `App` (SFML window, Next Tick button, DOB lookup) and `main`
+- [ ] Optimize patient indexing (shared DOBs, indexing on arrival, sorted arrivals)
 - [x] Tag the final commit `SUBMISSION-PROJECT-3`, `PROJECT-3`, or some derivative
 
 ---

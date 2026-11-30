@@ -117,6 +117,6 @@ The simulation passes the tree as levels of nodes and keys to the window, which 
 
 | Member | Contributions |
 |---|---|
-| Joey Thomas | P3: CMake, Patient, patient dataset, CSV loading, heap waiting queue, doctor assignment, SFML window (Next Tick, lobby, doctors panel, lookup), UML. P4: source comments, port of shared DOBs and arrival indexing, report edits |
-| Ashton Edwards | P3: B-Tree (insert, search), Doctor, doctor dataset. P4: B-Tree delete, doctor shift index, name index and search UI, B-Tree viewer, proposal |
-| Parker Patton | P3: Makefile, Project report. P4: shared DOBs, indexing on arrival, sorted arrivals |
+| Joey Thomas | P3: CMake, Patient, patient dataset, CSV loading, heap waiting queue, doctor assignment, SFML window (Next Tick, lobby, doctors panel, lookup), UML, report fixes. P4: source comments, ported Parker's shared DOBs, arrival indexing and sorted arrivals from his `meow` branch, report fixes |
+| Ashton Edwards | P3: B-Tree (insert, search), Doctor, doctor dataset. P4: B-Tree delete, doctor shift index, name index and search UI, B-Tree viewer, proposal, README report merge and typo fixes |
+| Parker Patton | P3: Makefile, report draft. P4: shared DOBs, indexing on arrival, sorted arrivals (on `meow`, ported by Joey) |

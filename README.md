@@ -33,7 +33,7 @@ The Makefile wraps CMake (`make`, `make run`, `make clean`) and accepts `CMAKE_F
 - [x] Implement B-Tree delete (`erase` with borrow and merge)
 - [x] Add patient name index (`std::unordered_map`) and name search
 - [x] Add B-Tree viewer
-- [ ] Tag the final commit `SUBMISSION-PROJECT4`
+- [x] Tag the final commit `SUBMISSION-PROJECT4`
 
 ---
 

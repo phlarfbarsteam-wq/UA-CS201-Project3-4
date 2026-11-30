@@ -30,6 +30,54 @@ Requires CMake 3.16+ and SFML 3.
 
 ## Report
 
+---
+
+## Project 3
+
+### 1. How does the simulation work?
+The simulation works by advancing forward across individual ticks, such that one tick is one hour and tick 0 is midnight.
+
+When the program starts, Simulation::loadData reads 2 .csv files, namely patients.csv and doctors.csv. 
+
+data/patients.csv has 20 patients and the rows name, age, date of birth, condition (0=healthy, 10=critical), arrivalTick, and  deadline (ticks before criticality). the simulation makes multiple patients arrive at the same tick. Patients wait in queue as sorted by the arrival tick, until it comes.
+
+data/doctors.csv lists 13 doctors: name, age, date of birth, skill (1–10), and shift start/end hour. Some shifts cross midnight (e.g. 22 to 6).
+A treatment takes ceil(12 / skill) ticks, so a skill-10 doctor needs 2 ticks and a skill-2 doctor needs 6. They cann only start patients during their shift, but ending a shoft finishes a treatment.
+
+For each tick, the following occurs:
+1. Discharge- doctors with finished treatments release their patients, the patient is healed (condition=0) and removed from the B-Tree and index.
+2. Escalation- Each patient's deadline ticks, where condition=10 patients queue are updated.
+3. arrivals- Patients whose arrival tick have come become added to the patient B-Tree (keyed by DOB)
+4. Assignment- Each doctor that is not busy takes the highest-priority patient, as determinend by condition, then first-in first out.
+5. Step- The tick increments and the doctor B-Tree is refreshed to hold only avaliable doctors.
+
+
+
+#### Visual Component:
+- Next Tick Button 
+  - Shows the current tick/hour
+  - Right arrow advannces time
+- Patient/DOB B-tree
+  - Live render of the patient B-tree
+  - Each level is a rrow where each node is a box with DOB Keys and lines to children.
+  - displays splits/merges live
+- Lobby
+  - waiting patients in priority order
+  - colored By condition (green 0-5, orange 6-9, red=critical)
+- Doctors
+  - Skills and shift information
+
+
+### 2. What value of *t* did we choose for the B-Tree, and why?
+
+We use t=3 for the patient tree and the doctor tree.
+ 
+Each node holds 2 to 5 keys (t-1 to 2t-1), and internal nodes have 3 to 6 children.
+
+With only 20 patients/13 doctors simulated, a t value too large would keep everything in a single root node, and the tree would never split. t=3 is a level allowing the tree to regularly grow into two levels/split/merge. For example, t=2 is the smallest legal value, but we found that it would make the tree tall/narrow/split too often.
+
+---
+
 ## Project 4
 
 ### 1. How does the new simulation work? New components

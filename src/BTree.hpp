@@ -171,11 +171,23 @@ private:
                              std::move(value));
     }
 
+    /*
+     * Remove one key/value pair from a leaf.
+     * Input:  the leaf and the index of the pair to remove.
+     * Output: none; the leaf is modified in place.
+     */
     void removeFromLeaf(Node* node, std::size_t index) {
         node->keys.erase(node->keys.begin() + offset(index));
         node->values.erase(node->values.begin() + offset(index));
     }
 
+    /*
+     * Give a child one more key by borrowing through the parent from its left
+     * sibling.
+     * Input:  the parent and the index of the child (must be > 0; the left
+     *         sibling must have at least t keys).
+     * Output: none; the child, sibling, and parent are modified in place.
+     */
     void borrowFromPrevious(Node* parent, std::size_t index) {
         Node* child = parent->children[index].get();
         Node* sibling = parent->children[index - 1].get();
@@ -197,6 +209,13 @@ private:
         sibling->values.pop_back();
     }
 
+    /*
+     * Give a child one more key by borrowing through the parent from its
+     * right sibling.
+     * Input:  the parent and the index of the child (must have a right
+     *         sibling with at least t keys).
+     * Output: none; the child, sibling, and parent are modified in place.
+     */
     void borrowFromNext(Node* parent, std::size_t index) {
         Node* child = parent->children[index].get();
         Node* sibling = parent->children[index + 1].get();
@@ -215,6 +234,13 @@ private:
         sibling->values.erase(sibling->values.begin());
     }
 
+    /*
+     * Merge two neighboring children and the separator key between them.
+     * Input:  the parent and the index of the left child; the right child is
+     *         at index + 1.
+     * Output: none; the right child is removed and the left child holds all
+     *         keys of both plus the separator.
+     */
     void mergeChildren(Node* parent, std::size_t index) {
         Node* left = parent->children[index].get();
         Node* right = parent->children[index + 1].get();
@@ -240,6 +266,13 @@ private:
         parent->children.erase(parent->children.begin() + offset(index + 1));
     }
 
+    /*
+     * Make sure a child has at least t keys before deletion descends into it,
+     * by borrowing from a sibling or merging with one.
+     * Input:  the parent and the index of the child (which has t - 1 keys).
+     * Output: the child's index afterwards (one less if it merged into its
+     *         left sibling).
+     */
     std::size_t fillChild(Node* parent, std::size_t index) {
         // Keep the descent target above minimum occupancy before recursing.
         if (index > 0 &&
@@ -259,6 +292,11 @@ private:
         return index;
     }
 
+    /*
+     * Find the leaf holding a subtree's largest key.
+     * Input:  subtree root (not null).
+     * Output: its rightmost leaf.
+     */
     Node* predecessor(Node* node) const {
         while (!node->leaf) {
             node = node->children.back().get();
@@ -266,6 +304,11 @@ private:
         return node;
     }
 
+    /*
+     * Find the leaf holding a subtree's smallest key.
+     * Input:  subtree root (not null).
+     * Output: its leftmost leaf.
+     */
     Node* successor(Node* node) const {
         while (!node->leaf) {
             node = node->children.front().get();
@@ -273,6 +316,13 @@ private:
         return node;
     }
 
+    /*
+     * Remove a key stored in an internal node. It is replaced by its
+     * predecessor or successor if that child can spare a key; otherwise the
+     * two children are merged and the key is removed from the merged node.
+     * Input:  the internal node and the index of the key to remove.
+     * Output: true once the key is removed.
+     */
     bool removeFromInternal(Node* node, std::size_t index) {
         Node* left = node->children[index].get();
         Node* right = node->children[index + 1].get();
@@ -298,6 +348,12 @@ private:
         return removeFromNode(left, mergedKey);
     }
 
+    /*
+     * Remove a key from the subtree rooted at `node`, keeping every node on
+     * the way down above minimum occupancy.
+     * Input:  subtree root and the key to remove.
+     * Output: true if the key was found and removed, false otherwise.
+     */
     bool removeFromNode(Node* node, const Key& key) {
         bool found = false;
         std::size_t index = locate(*node, key, found);

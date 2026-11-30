@@ -1,5 +1,7 @@
 # UA CS 201 Project 3/4: Hospital Simulation
 
+Team: Joey Thomas, Ashton Edwards, Parker Patton
+
 ## Build and run
 
 ```bash
@@ -9,6 +11,8 @@ make clean
 ```
 
 Requires CMake 3.16+ and SFML 3.
+
+The Makefile wraps CMake (`make`, `make run`, `make clean`) and accepts `CMAKE_FLAGS` for other toolchains.
 
 ## Layout
 
@@ -25,7 +29,11 @@ Requires CMake 3.16+ and SFML 3.
 - [x] Implement `Simulation` (CSV loading, `nextTick`, priority queue, lookups)
 - [x] Implement `App` (SFML window, Next Tick button, DOB lookup) and `main`
 - [x] Optimize patient indexing (shared DOBs, indexing on arrival, sorted arrivals)
-- [] Tag the final commit `SUBMISSION-PROJECT-3`, `PROJECT-3`, or some derivative
+- [x] Tag the final commit `SUBMISSION-PROJECT-3`, `PROJECT-3`, or some derivative
+- [x] Implement B-Tree delete (`erase` with borrow and merge)
+- [x] Add patient name index (`std::unordered_map`) and name search
+- [x] Add B-Tree viewer
+- [ ] Tag the final commit `SUBMISSION-PROJECT4`
 
 ---
 
@@ -36,46 +44,54 @@ Requires CMake 3.16+ and SFML 3.
 ## Project 3
 
 ### 1. How does the simulation work?
-The simulation works by advancing forward across individual ticks, such that one tick is one hour and tick 0 is midnight.
 
-When the program starts, Simulation::loadData reads 2 .csv files, namely patients.csv and doctors.csv. 
+The simulation advances one tick at a time, where one tick is one hour and tick 0 is midnight.
 
-Data/patients.csv has 20 patients and their name, age, date of birth, condition (0=healthy, 10=critical), arrivalTick, and  deadline (ticks before criticality). Several patients can arrive on the same tick. Patients wait in a pending list, sorted by arrival tick, until they arrive.
+When the program starts, `Simulation::loadData` reads `data/patients.csv` and `data/doctors.csv`. Both datasets were made by the team.
 
-data/doctors.csv lists 13 doctors: name, age, date of birth, skill (1–10), and shift start/end hour. Some shifts cross midnight (e.g. 22 to 6).
-A treatment takes ceil(12 / skill) ticks, so a skill-10 doctor needs 2 ticks and a skill-2 doctor needs 6. They can only start a patient during their shift; a treatment already underway finishes even if the shift ends.
+`data/patients.csv` has 20 patients with name, age, date of birth, condition (0 = healthy, 10 = critical), arrival tick, and deadline (ticks before becoming critical). Several patients can arrive on the same tick. Patients wait in a pending list, sorted by arrival tick, until they arrive.
+
+`data/doctors.csv` has 13 doctors with name, age, date of birth, skill (1-10), and shift start/end hour. Some shifts cross midnight (e.g. 22 to 6). Doctors on shift are indexed in the doctor B-Tree (keyed by DOB). A treatment takes ceil(12 / skill) ticks, so a skill-10 doctor needs 2 ticks and a skill-2 doctor needs 6. Doctors can only start a patient during their shift; a treatment already underway finishes even if the shift ends.
 
 For each tick, the following occurs:
-1. Discharge- doctors with finished treatments release their patients, the patient is treated (condition=0) and removed from the B-Tree and index.
-2. Escalation- Each waiting patient's deadline drops by 1; at 0 the patient becomes critical (condition=10).
-3. Arrivals- Patients whose arrival tick has come are added to the patient B-Tree (keyed by DOB) and the name index, and join the waiting queue, a heap that is rebuilt only if a condition changed or someone arrived.
-4. Assignment- Each doctor that is not busy takes the top of the heap, the highest-priority patient, as determined by condition, then first-in first out.
-5. Step- The tick increments and the doctor B-Tree is refreshed to hold only available doctors.
+1. Discharge: doctors with finished treatments release their patients; the patient is healed (condition = 0) and removed from the patient B-Tree and the name index.
+2. Escalation: each waiting patient's deadline drops by 1; at 0 the patient becomes critical (condition = 10).
+3. Arrivals: patients whose arrival tick has come are added to the patient B-Tree (keyed by DOB) and the name index, and join the waiting queue, a heap that is rebuilt only if a condition changed or someone arrived.
+4. Assignment: each doctor that is on shift and not busy takes the top of the heap, the highest-priority patient, as determined by condition, then first-in first-out.
+5. Step: the tick increments, and the doctor B-Tree is refreshed to hold only doctors on shift.
 
+#### Example
 
+- Tick 0: Squidward (condition 9), Spongebob (7), and Donald (4) arrive. The doctors on shift at midnight take them in priority order: Hadley treats Squidward until tick 2, Kutner treats Spongebob until tick 3, and Volakis treats Donald until tick 2.
+- Tick 1: Krabs (8) and Patrick (2) arrive. Park takes Krabs until tick 4, and Patrick waits in the lobby.
+- Tick 2: Squidward and Donald are healed. Case (10) and Joey (3) arrive. Wilson, whose shift starts at 2, takes Case until tick 5, and Hadley takes Joey until tick 4. Volakis's shift ended at 2, so Patrick (deadline now 11) keeps waiting.
 
-#### Visual Component:
-- Next Tick Button 
-  - Shows the current tick/hour
-  - Right arrow advances time
-- Patient/DOB B-tree
-  - Live render of the patient B-tree
-  - Each level is a row where each node is a box with DOB Keys and lines to children.
-  - displays splits/merges live
+#### Visual component (SFML)
+
+- Next Tick button
+  - Shows the current tick and hour
+  - The Right arrow key also advances time
+- Patient DOB B-Tree
+  - One row per level, one box per node with its DOB keys, and lines to its children
+  - Redrawn every frame, so splits appear as patients arrive and merges as they leave
 - Lobby
-  - waiting patients in priority order
-  - colored By condition (green 0-5, orange 6-9, red=critical)
+  - Waiting patients in priority order, showing name, condition, and deadline
+  - Colored by condition (green 0-5, orange 6-9, red = critical)
 - Doctors
-  - Skills and shift information
-
+  - Each doctor's skill, shift, and whether they are on shift (ON/OFF, grey when off)
+  - Who they are treating (name colored by condition) and the tick the treatment ends, or "idle"
+- Lookup
+  - Type a DOB (YYYY-MM-DD) or a patient name
+  - A DOB searches the patient B-Tree and the doctor B-Tree; one match is shown below the prompt, and several are listed in a scrollable panel. Off-shift doctors are not indexed, so their DOB is not found.
+  - If no DOB matches, the name index is searched, and every patient with that name is listed in the scrollable panel (mouse wheel to scroll)
 
 ### 2. What value of *t* did we choose for the B-Tree, and why?
 
-We use t=3 for the patient tree and the doctor tree.
- 
-Each node holds 2 to 5 keys (t-1 to 2t-1), and internal nodes have 3 to 6 children.
+We use t = 3 for the patient tree and the doctor tree.
 
-With only 20 patients/13 doctors simulated, a t value too large would keep everything in a single root node, and the tree would never split. t=3 is a level allowing the tree to regularly grow into two levels/split/merge. For example, t=2 is the smallest legal value.
+Each node holds 2 to 5 keys (t - 1 to 2t - 1), and internal nodes have 3 to 6 children.
+
+With only 20 patients and 13 doctors, a large t would keep everything in a single root node, and the tree would never split. t = 3 lets the tree grow past one level, split as patients arrive, and merge as they leave. t = 2 is the smallest legal value.
 
 ---
 
@@ -85,22 +101,17 @@ With only 20 patients/13 doctors simulated, a t value too large would keep every
 
 #### Addition 1: B-Tree delete
 
-BTree::erase removes a key using borrow and merge such that each node maintains at least t - 1 keys. This is because if the root becomes empty, its only child becomes the new root. Needed to prune patients who have been treated and doctors off shift; otherwise the trees would grow monotonically.
+BTree::erase removes a key using borrow and merge such that each node maintains at least t - 1 keys. If the root becomes empty, its only child becomes the new root. Needed to prune patients who have been treated and doctors off shift; otherwise the trees would grow monotonically.
 
 Each B-Tree key holds a list of everyone with that DOB, so people who share a birthday are not overwritten. Discharging a patient removes only that patient, and the key is deleted once its list is empty.
 
 
 #### Addition 2: Patient name index (std::unordered_map)
 
-patientsByName maps a patient name to every current patient with that name and is updated whenever a patient arrives or is discharged. The hash map finds them in O(1) on average and returns every patient who shares the name.
+patientsByName maps a patient name to every current patient with that name and is updated whenever a patient arrives or is discharged. The hash map finds them in O(1) on average and returns every patient who shares the name. The lookup box falls back to this index when no DOB matches and lists the results in a scrollable panel.
 
 #### Addition 3: B-Tree viewer
 The simulation passes the tree as levels of nodes and keys to the window, which draws one row per level, one box per node with its DOB keys, and lines from each parent to its children. 
-
-
-#### Makefile
-
-The assignment requires a Makefile: ours wraps CMake (make, make run, make clean) and has flags to work with different toolchains.
 
 ### 2. Team contributions
 
@@ -108,4 +119,4 @@ The assignment requires a Makefile: ours wraps CMake (make, make run, make clean
 |---|---|
 | Joey Thomas | P3: CMake, Patient, patient dataset, CSV loading, heap waiting queue, doctor assignment, SFML window (Next Tick, lobby, doctors panel, lookup), UML. P4: UML update, source comments |
 | Ashton Edwards | P3: B-Tree (insert, search), Doctor, doctor dataset. P4: B-Tree delete, doctor shift index, name index and search UI, B-Tree viewer, proposal |
-| Parker Patton | Makefile, shared DOBs, indexing on arrival, sorted arrivals, Project report |
+| Parker Patton | P3: Makefile, Project report. P4: shared DOBs, indexing on arrival, sorted arrivals |

@@ -82,6 +82,6 @@ With only 20 patients and 13 doctors, a large t would keep everything in a singl
 
 | Member | Contributions |
 |---|---|
-| Joey Thomas | CMake, Patient, patient dataset, CSV loading, heap waiting queue, doctor assignment, SFML window (Next Tick, lobby, doctors panel, lookup), UML |
+| Joey Thomas | CMake, Patient, patient dataset, CSV loading, heap waiting queue, doctor assignment, SFML window (Next Tick, lobby, doctors panel, lookup), UML, source comments, report fixes |
 | Ashton Edwards | B-Tree (insert, search), Doctor, doctor dataset |
-| Parker Patton | Makefile, Project report |
+| Parker Patton | Makefile, report draft |
